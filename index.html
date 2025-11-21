@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<!-- 禁用缩放，适配刘海屏 -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>广东麻将-大字长辈版</title>
+<style>
+    :root {
+        /* --- 尺寸配置 (核心修改) --- */
+        
+        /* 1. 玩家手牌 (P0) - 极致放大 */
+        /* 屏幕宽度100vw，14张牌，每张最大约 7.1vw */
+        --p0-w: 7.0vw;      /* 宽度撑满屏幕 */
+        --p0-h: 13vh;       /* 高度大幅拉长 (约原来的2倍) */
+        --p0-font: 9vh;     /* 字体极大 */
+        --p0-bottom: 12vh;  /* 距离底部的距离 (向上移动) */
+
+        /* 2. 对手手牌 (缩小，留空间) */
+        --opp-w: 3vw;
+        --opp-h: 4.5vw;
+
+        /* 3. 弃牌区 (上移，适中) */
+        --river-w: 5.5vw;
+        --river-h: 7.5vw;
+        --river-font: 5vw;
+        
+        /* 颜色定义 */
+        --bg-color: #0b1a0d;
+        --mat-gradient: radial-gradient(circle at 50% 40%, #2e7d32, #002200);
+    }
+
+    * {
+        box-sizing: border-box;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+        margin: 0; padding: 0;
+        background: var(--bg-color);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+        overflow: hidden;
+        width: 100vw; height: 100vh; height: 100dvh;
+    }
+
+    #table {
+        position: relative;
+        width: 100%; height: 100%;
+        background: var(--mat-gradient);
+    }
+
+    /* --- 1. 弃牌区 (整体大幅上移) --- */
+    #center-area {
+        position: absolute;
+        /* 核心调整：top设为28%，给下面留出大片空间 */
+        top: 28%; left: 50%; 
+        transform: translate(-50%, -50%);
+        width: 74vw; height: 64vw;
+        background: rgba(0,0,0,0.25);
+        border: 2px solid rgba(255,255,255,0.15);
+        border-radius: 12px;
+        display: grid;
+        grid-template-rows: 1fr 1.4fr 1fr;
+        grid-template-columns: 1fr 1.6fr 1fr;
+        grid-template-areas: 
+            ". top ."
+            "left info right"
+            ". bottom .";
+        z-index: 1;
+    }
+
+    .river-zone { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; padding: 1px; }
+    #r-top { grid-area: top; flex-direction: row-reverse; align-content: flex-start; }
+    #r-bottom { grid-area: bottom; flex-direction: row; align-content: flex-end; }
+    #r-left { grid-area: left; flex-direction: column-reverse; align-content: flex-start; height: 100%; }
+    #r-right { grid-area: right; flex-direction: column; align-content: flex-end; height: 100%; }
+
+    /* 信息中心 */
+    #info-box {
+        grid-area: info;
+        display: flex; flex-direction: column;
+        justify-content: center; align-items: center;
+        color: rgba(255,255,255,0.8);
+        background: rgba(0,0,0,0.2);
+        border-radius: 8px;
+        margin: 4px;
+    }
+    #deck-num { font-size: 28px; font-weight: bold; color: #fff; line-height: 1; }
+    #turn-tip { font-size: 14px; color: #ffd700; margin-top: 5px; }
+
+    /* --- 2. 玩家区域 --- */
+    .player-wrap { position: absolute; display: flex; z-index: 10; pointer-events: none; }
+    .hand-box, .meld-box { display: flex; pointer-events: auto; }
+
+    /* >>> P0 (我): 核心修改区域 <<< */
+    #p0 { 
+        /* 向上悬浮，不贴底 */
+        bottom: var(--p0-bottom); 
+        left: 0; width: 100%; 
+        flex-direction: column; 
+        justify-content: flex-end; align-items: center;
+        /* 确保不被刘海/Home条遮挡 */
+        padding-bottom: 0; 
+    }
+    #p0 .meld-box { 
+        margin-bottom: 10px; 
+        /* 副露也放大一点 */
+        transform: scale(1.2);
+    }
+    
+    /* 对手位置调整 (配合中间区域上移) */
+    #p2 { top: 10px; left: 50%; transform: translateX(-50%); }
+    #p3 { top: 28%; left: 5px; transform: translateY(-50%); flex-direction: column; align-items: flex-start; }
+    #p1 { top: 28%; right: 5px; transform: translateY(-50%); flex-direction: column; align-items: flex-end; }
+    
+    /* 对手布局修正 */
+    #p3 .hand-box, #p1 .hand-box { flex-direction: column; }
+    #p3 .meld-box, #p1 .meld-box { flex-direction: column; margin-bottom: 5px; }
+
+    /* --- 麻将牌样式 --- */
+    .tile {
+        background: #fcfcfc;
+        border: 1px solid #999;
+        border-radius: 3px;
+        position: relative;
+        display: flex; justify-content: center; align-items: center;
+        box-shadow: 1px 2px 3px rgba(0,0,0,0.4);
+    }
+    .face {
+        font-family: "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
+        line-height: 1;
+    }
+    
+    /* 鬼牌红中标记 */
+    .ghost {
+        position: absolute; top: -3px; right: -3px;
+        width: 10px; height: 10px; background: gold; border: 1px solid red; border-radius: 50%;
+        z-index: 5; box-shadow: 0 0 2px red;
+    }
+
+    /* --- A类: 玩家大牌 (Super Size) --- */
+    .t-p0 {
+        width: var(--p0-w); height: var(--p0-h);
+        margin: 0.5px; /* 紧凑排列以塞下14张 */
+        border-radius: 4px;
+        background: linear-gradient(to bottom, #fff, #f0f0f0);
+        box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+    }
+    .t-p0 .face { 
+        font-size: var(--p0-font); 
+        /* 字体微调居中 */
+        margin-top: -1vh; 
+    } 
+    /* 选中状态：明显跳起 */
+    .t-p0.selected { transform: translateY(-4vh); border: 2px solid #ffd700; z-index: 20; }
+    /* 新摸的牌：隔开明显一点 */
+    .new-gap { margin-left: 3vw !important; }
+
+    /* --- B类: 对手小牌 --- */
+    .t-opp { width: var(--opp-w); height: var(--opp-h); margin: 1px; background: #ddd; }
+    .t-opp-side { width: var(--opp-h); height: var(--opp-w); }
+    .back { background: #283593; border-color: #ccc; }
+
+    /* --- C类: 弃牌/副露 --- */
+    .t-river { width: var(--river-w); height: var(--river-h); margin: 1px; }
+    .t-river .face { font-size: var(--river-font); margin-top: -0.5vh; }
+    .t-river-side { width: var(--river-h); height: var(--river-w); }
+    
+    /* 旋转 */
+    .rot-90 .face { transform: rotate(-90deg); }
+    .rot-180 .face { transform: rotate(180deg); }
+    .rot-270 .face { transform: rotate(90deg); }
+    
+    .meld { background: #e0e0e0; }
+
+    /* 颜色 */
+    .c-wan { color: #b71c1c; } .c-tong { color: #1565c0; } .c-suo { color: #2e7d32; }
+    .c-zi { color: #000; } .c-red { color: #d32f2f; } .c-fa { color: #2e7d32; } 
+    .c-bai { color: #1565c0; border: 1px solid #aaa; }
+
+    /* --- 按钮组 (位置优化) --- */
+    #controls {
+        position: absolute;
+        /* 位于手牌正上方 */
+        bottom: calc(var(--p0-bottom) + var(--p0-h) + 20px); 
+        left: 50%; transform: translateX(-50%);
+        display: flex; gap: 15px; z-index: 100;
+        pointer-events: none;
+    }
+    .btn {
+        pointer-events: auto;
+        border: none; padding: 10px 25px; border-radius: 50px;
+        font-size: 18px; font-weight: bold; color: #fff;
+        box-shadow: 0 4px 8px rgba(0,0,0,0.6);
+        display: none; white-space: nowrap;
+        border: 2px solid rgba(255,255,255,0.3);
+    }
+    .btn:active { transform: scale(0.95); }
+    /* 胡牌按钮特大 */
+    .btn-hu { background: linear-gradient(#f44336, #b71c1c); font-size: 24px; padding: 12px 35px; animation: pulse 1s infinite; }
+    .btn-gang { background: linear-gradient(#2196f3, #0d47a1); }
+    .btn-peng { background: linear-gradient(#4caf50, #1b5e20); }
+    .btn-pass { background: #757575; }
+
+    @keyframes pulse { 0% {transform:scale(1);} 50% {transform:scale(1.1);} 100% {transform:scale(1);} }
+
+    /* --- 弹窗 --- */
+    #modal {
+        position: fixed; top:0; left:0; width:100%; height:100%;
+        background: rgba(0,0,0,0.9); z-index: 200;
+        display: none; flex-direction: column;
+        justify-content: center; align-items: center; color: #fff;
+    }
+    #modal h1 { font-size: 50px; color: gold; margin: 0 0 20px 0; }
+    #restart { padding: 15px 40px; font-size: 22px; background: #4caf50; color: white; border: none; border-radius: 30px; }
+
+</style>
+</head>
+<body>
+
+<div id="table">
+    <!-- 弃牌区 (上移) -->
+    <div id="center-area">
+        <div id="r-top" class="river-zone"></div>
+        <div id="r-left" class="river-zone"></div>
+        <div id="info-box">
+            <div style="font-size:10px; opacity:0.6">余牌</div>
+            <div id="deck-num">--</div>
+            <div id="turn-tip"></div>
+        </div>
+        <div id="r-right" class="river-zone"></div>
+        <div id="r-bottom" class="river-zone"></div>
+    </div>
+
+    <!-- 玩家布局 -->
+    <div id="p2" class="player-wrap"><div class="hand-box"></div><div class="meld-box"></div></div>
+    <div id="p3" class="player-wrap"><div class="hand-box"></div><div class="meld-box"></div></div>
+    <div id="p1" class="player-wrap"><div class="meld-box"></div><div class="hand-box"></div></div>
+    
+    <!-- 我 (P0) - 大尺寸，上移 -->
+    <div id="p0" class="player-wrap">
+        <div class="meld-box"></div>
+        <div class="hand-box"></div>
+    </div>
+
+    <!-- 按钮 -->
+    <div id="controls">
+        <button id="btn-hu" class="btn btn-hu" onclick="game.act('hu')">胡牌</button>
+        <button id="btn-gang" class="btn btn-gang" onclick="game.act('gang')">杠</button>
+        <button id="btn-peng" class="btn btn-peng" onclick="game.act('peng')">碰</button>
+        <button id="btn-pass" class="btn btn-pass" onclick="game.act('pass')">过</button>
+    </div>
+</div>
+
+<div id="modal">
+    <h1 id="end-title"></h1>
+    <p id="end-msg" style="font-size:24px; margin-bottom:40px; color:#ddd; padding:0 20px; text-align:center;"></p>
+    <button id="restart" onclick="location.reload()">再来一局</button>
+</div>
+
+<script>
+const TILE = {
+    'w1':'🀇','w2':'🀈','w3':'🀉','w4':'🀊','w5':'🀋','w6':'🀌','w7':'🀍','w8':'🀎','w9':'🀏',
+    't1':'🀙','t2':'🀚','t3':'🀛','t4':'🀜','t5':'🀝','t6':'🀞','t7':'🀟','t8':'🀠','t9':'🀡',
+    's1':'🀐','s2':'🀑','s3':'🀒','s4':'🀓','s5':'🀔','s6':'🀕','s7':'🀖','s8':'🀗','s9':'🀘',
+    'dong':'🀀','nan':'🀁','xi':'🀂','bei':'🀃','zhong':'🀄','fa':'🀅','bai':'🀆'
+};
+const CLR = {
+    'w':'c-wan','t':'c-tong','s':'c-suo',
+    'd':'c-zi','n':'c-zi','x':'c-zi','b':'c-zi',
+    'z':'c-red','f':'c-fa','ba':'c-bai'
+};
+
+class Game {
+    constructor() {
+        this.deck = [];
+        this.players = [];
+        this.turn = 0; 
+        this.newTile = null;
+        this.lastDiscard = null;
+        this.uiDeck = document.getElementById('deck-num');
+        this.uiTurn = document.getElementById('turn-tip');
+        this.btns = {
+            hu: document.getElementById('btn-hu'),
+            gang: document.getElementById('btn-gang'),
+            peng: document.getElementById('btn-peng'),
+            pass: document.getElementById('btn-pass')
+        };
+        this.init();
+    }
+
+    init() {
+        this.deck = this.mkDeck();
+        this.players = [
+            { hand:[], melds:[], isAi:false },
+            { hand:[], melds:[], isAi:true },
+            { hand:[], melds:[], isAi:true },
+            { hand:[], melds:[], isAi:true }
+        ];
+        // Deal 13
+        for(let i=0; i<13; i++) for(let p=0; p<4; p++) this.players[p].hand.push(this.draw());
+        this.sort(0);
+        this.turn = 0;
+        this.render();
+        setTimeout(()=>this.turnStart(), 500);
+    }
+
+    mkDeck() {
+        let d = [];
+        ['w','t','s'].forEach(s=> { for(let i=1;i<=9;i++) for(let k=0;k<4;k++) d.push(s+i) });
+        ['dong','nan','xi','bei','zhong','fa','bai'].forEach(z=> { for(let k=0;k<4;k++) d.push(z) });
+        for(let i=d.length-1; i>0; i--) {
+            const j=Math.floor(Math.random()*(i+1)); [d[i],d[j]]=[d[j],d[i]];
+        }
+        return d;
+    }
+
+    draw() {
+        if(!this.deck.length) { this.over('黄庄','牌摸完了'); return null; }
+        let t = this.deck.pop();
+        this.uiDeck.innerText = this.deck.length;
+        return t;
+    }
+
+    turnStart() {
+        this.uiInfo();
+        const p = this.players[this.turn];
+        const t = this.draw();
+        if(!t) return;
+
+        this.newTile = t;
+        this.render();
+
+        if(!p.isAi) {
+            let hu = this.canHu([...p.hand, t]);
+            let angang = this.canAnGang(p.hand, t);
+            let bugang = this.canBuGang(p.melds, t);
+            
+            if(hu) this.show('hu');
+            if(angang || bugang) this.show('gang');
+            if(hu||angang||bugang) this.show('pass');
+        } else {
+            setTimeout(()=>this.aiPlay(t), 700);
+        }
+    }
+
+    discard(tile) {
+        this.hideBtns();
+        const p = this.players[this.turn];
+        
+        if(tile===this.newTile) this.newTile=null;
+        else {
+            let idx = p.hand.indexOf(tile);
+            if(idx>-1) p.hand.splice(idx,1);
+            if(this.newTile) { p.hand.push(this.newTile); this.newTile=null; }
+            if(!p.isAi) this.sort(0);
+        }
+
+        this.lastDiscard = { tile, from: this.turn };
+        this.addRiver(this.turn, tile);
+        this.render();
+        this.checkOther();
+    }
+
+    checkOther() {
+        if(this.lastDiscard.from === 0) { this.next(); return; }
+        
+        const p0 = this.players[0];
+        const t = this.lastDiscard.tile;
+        let c = p0.hand.filter(x=>x===t).length;
+        
+        if(c >= 2) {
+            this.show('peng');
+            this.show('pass');
+            if(c===3) this.show('gang');
+        } else {
+            this.next();
+        }
+    }
+
+    next() {
+        this.turn = (this.turn+1)%4;
+        this.turnStart();
+    }
+
+    tap(idx, isNew) {
+        if(this.turn!==0) return;
+        this.hideBtns();
+        let t = isNew ? this.newTile : this.players[0].hand[idx];
+        this.discard(t);
+    }
+
+    act(type) {
+        this.hideBtns();
+        const p0 = this.players[0];
+        const t = this.lastDiscard ? this.lastDiscard.tile : null;
+
+        if(type==='pass') {
+            if(this.turn===0) return; // Must discard
+            this.next();
+        } else if(type==='hu') {
+            this.over('胡了!', '红中做鬼 自摸发财');
+        } else if(type==='peng') {
+            this.rm(p0.hand, t, 2);
+            p0.melds.push({type:'peng', tile:t});
+            this.turn=0; this.newTile=null;
+            this.rmRiver();
+            this.render();
+        } else if(type==='gang') {
+            if(this.turn===0) {
+                let bu = this.canBuGang(p0.melds, this.newTile) || this.canBuGangHand(p0);
+                if(bu) {
+                    let m = p0.melds.find(x=>x.type==='peng'&&x.tile===bu);
+                    m.type='gang';
+                    if(this.newTile===bu) this.newTile=null; else this.rm(p0.hand, bu, 1);
+                    this.turnStart(); return;
+                }
+                let an = this.canAnGang(p0.hand, this.newTile);
+                if(an) {
+                    if(this.newTile===an) this.newTile=null;
+                    this.rm(p0.hand, an, 4);
+                    p0.hand = p0.hand.filter(x=>x!==an);
+                    p0.melds.push({type:'angang', tile:an});
+                    this.turnStart();
+                }
+            } else {
+                this.rm(p0.hand, t, 3);
+                p0.melds.push({type:'minggang', tile:t});
+                this.turn=0; this.rmRiver();
+                this.turnStart();
+            }
+        }
+    }
+
+    aiPlay(t) {
+        const p = this.players[this.turn];
+        if(this.canHu([...p.hand, t])) {
+            p.hand.push(t); this.render();
+            this.over('输了', `玩家${['下','右','上','左'][this.turn]} 自摸胡牌`);
+            return;
+        }
+        p.hand.push(t);
+        let idx = p.hand.findIndex(x=>x!=='zhong');
+        if(idx<0) idx=0;
+        this.discard(p.hand.splice(idx,1)[0]);
+    }
+
+    // Logic
+    canAnGang(h, n) {
+        let c={}; [...h, n].forEach(x=>{if(x)c[x]=(c[x]||0)+1});
+        for(let k in c) if(c[k]===4) return k; return null;
+    }
+    canBuGang(ms, n) { if(n&&ms.some(m=>m.type==='peng'&&m.tile===n)) return n; return null; }
+    canBuGangHand(p) { for(let t of p.hand) if(p.melds.some(m=>m.type==='peng'&&m.tile===t)) return t; return null; }
+    
+    canHu(tiles) {
+        let map={}, g=0;
+        tiles.forEach(t=>{if(t==='zhong')g++; else map[t]=(map[t]||0)+1});
+        let list=[]; for(let k in map) for(let i=0;i<map[k];i++) list.push(k);
+        if(g>=2 && this.meld(list, g-2)) return true;
+        if(g>=1) {
+            let u=[...new Set(list)];
+            for(let t of u) { let r=this.cp(list); r.splice(r.indexOf(t),1); if(this.meld(r, g-1)) return true; }
+        }
+        let pairs=[]; for(let k in map) if(map[k]>=2) pairs.push(k);
+        for(let t of pairs) { let r=this.cp(list); r.splice(r.indexOf(t),1); r.splice(r.indexOf(t),1); if(this.meld(r, g)) return true; }
+        return false;
+    }
+    meld(t, g) {
+        if(t.length===0) return true;
+        let t1=t[0];
+        let c=1; if(t[1]===t1)c++; if(t[2]===t1)c++;
+        let n=3-c;
+        if(g>=n && this.meld(t.slice(c), g-n)) return true;
+        if('wts'.includes(t1[0])) {
+            let v=parseInt(t1.substr(1)), t2=t1[0]+(v+1), t3=t1[0]+(v+2);
+            let h2=t.includes(t2), h3=t.includes(t3);
+            let req=(h2?0:1)+(h3?0:1);
+            if(g>=req) {
+                let r=this.cp(t); r.shift();
+                if(h2) r.splice(r.indexOf(t2),1);
+                if(h3) r.splice(r.indexOf(t3),1);
+                if(this.meld(r, g-req)) return true;
+            }
+        }
+        return false;
+    }
+
+    cp(a){return [...a]}
+    rm(a,v,n){ for(let i=0;i<n;i++){ let x=a.indexOf(v); if(x>-1)a.splice(x,1); }}
+    sort(p){ 
+        const v=x=>{
+            if(x==='zhong') return -999;
+            let s='wts'.indexOf(x[0]); 
+            if(s>-1) return 100*(s+1)+parseInt(x.substr(1));
+            return 400+['dong','nan','xi','bei','fa','bai'].indexOf(x);
+        };
+        this.players[p].hand.sort((a,b)=>v(a)-v(b));
+    }
+    show(k){ this.btns[k].style.display='block'; }
+    hideBtns(){ Object.values(this.btns).forEach(b=>b.style.display='none'); }
+    rmRiver() { 
+        const z=['r-bottom','r-right','r-top','r-left'][this.lastDiscard.from];
+        const el=document.getElementById(z); if(el.lastChild) el.removeChild(el.lastChild);
+    }
+    over(t,m) { 
+        document.getElementById('end-title').innerText=t; 
+        document.getElementById('end-msg').innerText=m;
+        document.getElementById('modal').style.display='flex';
+    }
+    uiInfo() {
+        const n=['你','下家','对家','上家'];
+        this.uiTurn.innerText = `轮到 ${n[this.turn]}`;
+        this.uiTurn.style.color = this.turn===0?'#ffd700':'#aaa';
+    }
+
+    render() {
+        for(let i=0; i<4; i++) this.drawP(i);
+    }
+    drawP(idx) {
+        const el = document.getElementById(`p${idx}`);
+        const hb = el.querySelector('.hand-box');
+        const mb = el.querySelector('.meld-box');
+        hb.innerHTML=''; mb.innerHTML='';
+        
+        const p = this.players[idx];
+        
+        p.melds.forEach(m => {
+            let cnt = m.type.includes('gang')?4:3;
+            for(let k=0;k<cnt;k++) mb.appendChild(this.mkT(m.tile, 'river', idx, true));
+            mb.appendChild(document.createElement('div')).style.width='4px';
+        });
+
+        if(idx===0) {
+            p.hand.forEach((t,i)=>{
+                let d = this.mkT(t, 'p0', 0);
+                d.onclick=()=>this.tap(i, false);
+                hb.appendChild(d);
+            });
+            if(this.turn===0 && this.newTile) {
+                let d = this.mkT(this.newTile, 'p0', 0);
+                d.classList.add('new-gap');
+                d.onclick=()=>this.tap(-1, true);
+                hb.appendChild(d);
+            }
+        } else {
+            let cnt = p.hand.length + (idx===this.turn && this.newTile ? 1 : 0);
+            for(let i=0; i<cnt; i++) {
+                let d = document.createElement('div');
+                d.className = 'tile back t-opp';
+                if(idx===1||idx===3) d.className += ' t-opp-side';
+                if(i===cnt-1 && idx===this.turn) {
+                    if(idx===1) d.style.marginTop='10px';
+                    if(idx===2) d.style.marginLeft='10px';
+                    if(idx===3) d.style.marginBottom='10px';
+                }
+                hb.appendChild(d);
+            }
+        }
+    }
+    
+    addRiver(idx, t) {
+        const z=['r-bottom','r-right','r-top','r-left'][idx];
+        document.getElementById(z).appendChild(this.mkT(t, 'river', idx));
+    }
+
+    mkT(code, type, pIdx, isMeld=false) {
+        const d = document.createElement('div');
+        d.className = 'tile';
+        
+        if(type==='p0') d.classList.add('t-p0');
+        else {
+            d.classList.add('t-river');
+            if(isMeld) d.classList.add('meld');
+            if(pIdx===1 || pIdx===3) d.classList.add('t-river-side');
+        }
+
+        let f = document.createElement('div');
+        f.className = 'face';
+        if(pIdx===1) f.className+=' rot-270';
+        if(pIdx===2) f.className+=' rot-180';
+        if(pIdx===3) f.className+=' rot-90';
+        if(isMeld && pIdx===0) f.className = 'face';
+
+        let c=code[0];
+        if(code.startsWith('zhong')) c='z';
+        else if(code.startsWith('fa')) c='f';
+        else if(code.startsWith('bai')) c='ba';
+        else if('dnxb'.includes(c)) c=c;
+
+        f.classList.add(CLR[c]||'c-zi');
+        f.innerText = TILE[code];
+        d.appendChild(f);
+
+        if(code==='zhong') {
+            let g=document.createElement('div'); g.className='ghost'; d.appendChild(g);
+        }
+        return d;
+    }
+}
+
+const game = new Game();
+</script>
+</body>
+</html>
